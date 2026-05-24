@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "coco-animal-eye-metrology"
+version = "0.1.0"
+description = "基於 COCO 資料集的動物實例分割與雙眼距離量測工具"
+requires-python = ">=3.10"
+readme = "README.md"
+
+[project.scripts]
+animal-eye = "src.cli:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
