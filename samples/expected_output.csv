@@ -1,0 +1,6 @@
+image_file,n_animals_detected,classes,intra_eye_distance_px_sample,inter_eye_distance_px_sample,method,notes
+000000060363.jpg,0,"(none)",N/A,N/A,N/A,birds too small/occluded for detection at default threshold
+000000125072.jpg,8,"cow×8",8.24,41.42,heuristic,8 cows detected; intra sample=animal#0; inter sample=#0↔#1
+000000419201.jpg,6,"bird×5+zebra×1",9.49,146.25,heuristic,6 animals detected; intra sample=animal#0(bird); inter sample=#0↔#1
+000000434247.jpg,9,"horse×7+bird×2",13.03,100.92,heuristic,9 animals detected; intra sample=animal#0(horse); inter sample=#0↔#1
+000000534394.jpg,15,"sheep×15",24.71,169.77,heuristic,15 sheep detected; intra sample=animal#0; inter sample=#0↔#1

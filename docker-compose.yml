@@ -1,0 +1,57 @@
+version: "3.9"
+
+# ── 共用設定 ─────────────────────────────────────────────────────────────────
+x-common: &common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  env_file:
+    - .env.example
+  volumes:
+    - ./outputs:/app/outputs
+    - ./reports:/app/reports
+    - ./weights:/app/weights
+    - ./data:/app/data
+    - ./samples:/app/samples
+  restart: unless-stopped
+
+# ── 服務 ─────────────────────────────────────────────────────────────────────
+services:
+
+  # GPU profile（需要 NVIDIA Container Toolkit）
+  api-gpu:
+    <<: *common
+    container_name: animal-eye-api-gpu
+    environment:
+      DEVICE: cuda
+    ports:
+      - "${API_PORT:-8000}:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles:
+      - gpu
+
+  # CPU profile（無 GPU 依賴）
+  api-cpu:
+    <<: *common
+    container_name: animal-eye-api-cpu
+    environment:
+      DEVICE: cpu
+    ports:
+      - "${API_PORT:-8000}:8000"
+    profiles:
+      - cpu
+
+  # 無 profile 的預設服務（docker-compose up 時自動啟動 CPU 版）
+  api:
+    <<: *common
+    container_name: animal-eye-api
+    environment:
+      DEVICE: cpu
+    ports:
+      - "${API_PORT:-8000}:8000"
