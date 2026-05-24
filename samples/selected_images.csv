@@ -1,6 +1,9 @@
-image_id,file_name,width,height,animal_count,animal_categories
-419201,000000419201.jpg,640,425,7,"bird,bird,bird,horse,horse,horse,bird"
-534394,000000534394.jpg,640,359,15,"sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep,sheep"
-434247,000000434247.jpg,640,482,21,"bird,bird,bird,bird,bird,bird,bird,bird,bird,bird,bird,bird,bird,horse,horse,horse,horse,horse,horse,bird,bird"
-125072,000000125072.jpg,640,314,6,"cow,cow,cow,cow,cow,cow"
-60363,000000060363.jpg,640,480,13,"bird,bird,bird,bird,bird,bird,bird,bird,bird,bird,bird,bird,bird"
+image_id,file_name,animal_count,category_names
+60363,000000060363.jpg,13,bird
+125072,000000125072.jpg,6,cow
+209613,000000209613.jpg,9,dog|sheep
+269113,000000269113.jpg,4,dog
+372819,000000372819.jpg,4,dog
+419201,000000419201.jpg,7,bird|horse
+434247,000000434247.jpg,21,bird|horse
+534394,000000534394.jpg,15,sheep
