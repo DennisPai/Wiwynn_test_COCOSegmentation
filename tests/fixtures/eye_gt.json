@@ -1,0 +1,92 @@
+[
+  {
+    "image_id": 1,
+    "animal_idx": 0,
+    "class_name": "dog",
+    "bbox": [120, 80, 320, 380],
+    "left_eye": {
+      "x": 175.0,
+      "y": 130.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見，左眼"
+    },
+    "right_eye": {
+      "x": 265.0,
+      "y": 128.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見，右眼"
+    }
+  },
+  {
+    "image_id": 1,
+    "animal_idx": 1,
+    "class_name": "cat",
+    "bbox": [380, 100, 580, 360],
+    "left_eye": {
+      "x": 425.0,
+      "y": 155.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見，左眼"
+    },
+    "right_eye": {
+      "x": 535.0,
+      "y": 153.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見，右眼"
+    }
+  },
+  {
+    "image_id": 2,
+    "animal_idx": 0,
+    "class_name": "horse",
+    "bbox": [50, 20, 420, 500],
+    "left_eye": {
+      "x": 168.0,
+      "y": 142.0,
+      "visibility": 1,
+      "annotator_note": "部分遮擋，估計位置"
+    },
+    "right_eye": {
+      "x": 300.0,
+      "y": 138.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見"
+    }
+  },
+  {
+    "image_id": 2,
+    "animal_idx": 1,
+    "class_name": "horse",
+    "bbox": [500, 30, 900, 520],
+    "left_eye": {
+      "x": 622.0,
+      "y": 160.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見"
+    },
+    "right_eye": {
+      "x": 775.0,
+      "y": 158.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見"
+    }
+  },
+  {
+    "image_id": 3,
+    "animal_idx": 0,
+    "class_name": "cow",
+    "bbox": [200, 100, 600, 700],
+    "left_eye": {
+      "x": 318.0,
+      "y": 233.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見"
+    },
+    "right_eye": {
+      "x": 482.0,
+      "y": 230.0,
+      "visibility": 2,
+      "annotator_note": "清晰可見"
+    }
+  }
+]
