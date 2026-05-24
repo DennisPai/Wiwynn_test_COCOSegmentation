@@ -20,7 +20,7 @@
 |---|---|
 | 分割模型 | Ultralytics YOLOv8x-seg（COCO 80 類預訓練）|
 | 眼睛偵測 | OpenCV Haar cascade + heuristic |
-| 資料集 | COCO val2017（5GB），附 5 張 sample 可立刻執行 |
+| 資料集 | COCO val2017（5GB），附 8 張 sample 可立刻執行 |
 | API 框架 | FastAPI + uvicorn |
 | CLI | typer |
 | 設定管理 | pydantic-settings |
@@ -43,9 +43,9 @@ source .venv/bin/activate          # Linux/macOS
 pip install -r requirements.txt
 ```
 
-### 3. 執行 5 張 sample 圖片
+### 3. 執行 8 張 sample 圖片
 
-repo 內已附 5 張含多動物的 COCO val2017 圖片（`samples/images/`），可立刻執行：
+repo 內已附 8 張含多動物的 COCO val2017 圖片（`samples/images/`），涵蓋 5 個物種（bird / cow / dog / horse / sheep），可立刻執行：
 
 ```bash
 python -m src.cli run --images samples/images/
@@ -188,6 +188,17 @@ d_cm = d_px × s    其中 s = known_length_cm / known_length_px
 2. **對稱性**：左右眼 y 座標差 < 0.1 × bbox 高度
 3. **跨方法一致性**：cascade 與 heuristic 差 < 20% bbox 寬
 
+## 關於 Haar cascade 的覆蓋限制
+
+OpenCV 內建的 Haar cascade 對動物眼睛的支援有限：
+- `haarcascade_frontalcatface.xml` 針對「貓臉」（非單獨眼睛），需正面近拍才能觸發
+- `haarcascade_eye.xml` 訓練於人類眼睛資料，對動物眼睛召回率低
+- 其他物種（dog / horse / sheep / cow / bird / zebra / giraffe / elephant / bear）OpenCV 沒有公開的眼睛 cascade
+
+因此在大多數真實場景下，眼睛定位會 fallback 到 heuristic 路徑（從 instance mask 推估 head region，並在 (1/3, 1/2) 與 (2/3, 1/2) 位置標記左右眼）。每個 `EyeKeypoint` 都帶 `method` 與 `confidence` 欄位讓下游判斷是否採信。
+
+若要進一步提升動物眼睛偵測精度，建議升級到 AP-10K 訓練的 keypoint 模型（YOLOv8-pose custom weights）或 GroundingDINO + SAM2 prompt 方案。
+
 ## 執行測試
 
 ```bash
@@ -206,7 +217,7 @@ pytest tests/ -v
 
 ```
 samples/
-├── images/          # 5 張 COCO val2017 多動物圖片（可立刻執行）
+├── images/          # 8 張 COCO val2017 多動物圖片（可立刻執行）
 ├── selected_images.csv  # 篩選結果（image_id / 動物類別 / 數量）
 └── expected_output.csv  # 對應的量測預期輸出
 ```
