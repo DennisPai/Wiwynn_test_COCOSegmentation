@@ -1,5 +1,7 @@
-# 輸出目錄（不入版控；docs/sample_outputs/ 例外，已手動挑選入版控）
-outputs/
+# 輸出目錄（不入版控；以下子目錄例外，因為 README + docs 引用）
+outputs/*
+!outputs/stages/
+!outputs/methods_v3/
 reports/
 weights/
 /data/
