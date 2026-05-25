@@ -1,0 +1,12 @@
+{
+  "image_id": "000000555705",
+  "species": "cat",
+  "annotator": "human",
+  "note": "approximate coordinates",
+  "eyes": [
+    {"animal_idx": 0, "side": "left", "centroid": [290, 140]},
+    {"animal_idx": 0, "side": "right", "centroid": [240, 140]},
+    {"animal_idx": 1, "side": "left", "centroid": [400, 120]},
+    {"animal_idx": 1, "side": "right", "centroid": [350, 120]}
+  ]
+}

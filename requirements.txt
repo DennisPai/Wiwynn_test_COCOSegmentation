@@ -1,7 +1,7 @@
 # 核心推論框架
 ultralytics==8.2.18
-torch==2.3.0
-torchvision==0.18.0
+torch>=2.4          # ablation 方案（E1/E2/E3）需要 torch >= 2.4（transformers 5.x 要求）
+torchvision>=0.19   # 對應 torch >= 2.4
 
 # 電腦視覺
 opencv-python-headless==4.9.0.80
@@ -44,3 +44,18 @@ httpx==0.27.0
 
 # 型別支援
 typing-extensions==4.11.0
+
+# ablation: 眼睛 segmentation ablation 方案依賴（E1/E2/E3）
+# E1: ViTPose++ (AP-10K) + SAM 2.1
+# E2: Florence-2 + SAM 2.1
+# E3: Florence-2 species-specific prompt + SAM 2.1 (VLPart fallback)
+transformers>=5.0   # SAM 2.1 (Sam2Model) + ViTPose++ + Florence-2；5.0+ 才有 Sam2Model
+accelerate          # transformers 加速推論（CPU offload 等）
+Pillow>=10          # PIL Image 處理（E1/E2/E3 皆用）
+einops              # Florence-2 DaViT backbone 依賴
+timm                # Florence-2 DaViT backbone 依賴
+# 注意：Florence-2 (microsoft/Florence-2-large) 需要 3 個 HF cache patch：
+#   1. configuration_florence2.py: forced_bos_token_id getattr 修正
+#   2. processing_florence2.py: additional_special_tokens getattr 修正
+#   3. modeling_florence2.py: _supports_sdpa 屬性 + torch.linspace meta device 修正
+#   詳見 backend-summary.md 的 "Florence-2 相容性 patch" 節

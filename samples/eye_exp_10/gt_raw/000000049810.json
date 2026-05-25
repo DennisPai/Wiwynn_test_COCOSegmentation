@@ -1,0 +1,1 @@
+{"image_id":"000000049810","expected_species":"cat","expected_count":2,"actual_count_visible":1,"eyes":[{"eye_idx":1,"animal_idx":0,"side":"left","bbox":[233,196,253,212],"confidence":0.85,"reason":"前景橘白貓左眼（畫面左側），眼睛微閉但仍可見眼縫與輪廓"}],"notes":"前景橘白貓僅左眼可見（朝向玻璃，右眼被頭部遮擋）；左側為玻璃反射的鏡像（同一隻貓），非第二隻實體貓，依GT嚴格標不計入眼睛標註；實際可見眼睛數1"}

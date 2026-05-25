@@ -1,0 +1,1 @@
+{"image_id":"000000454798","expected_species":"horse","expected_count":2,"actual_count_visible":1,"eyes":[{"eye_idx":1,"animal_idx":0,"side":"left","bbox":[362,113,372,122],"confidence":0.75,"reason":"前景棕白馬左眼，側面可見，位於馬頭左側"}],"notes":"前景馬1隻清楚可見左眼（右眼被頭部遮擋）；背景遠處圍欄旁有第2隻馬，但距離過遠且解析度太低無法可靠標註眼睛bbox"}
