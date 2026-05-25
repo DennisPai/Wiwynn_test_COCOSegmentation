@@ -31,7 +31,7 @@ logging.basicConfig(format="%(asctime)s [%(levelname)s] %(name)s: %(message)s", 
 log = logging.getLogger("final_pipeline")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-IMAGE_PATH = Path("samples/cat_dog_5/images/000000413395.jpg")
+IMAGE_PATH = Path("samples/images/000000413395.jpg")
 OUT_DIR = Path("outputs/eye_exp_v3/phase6b_final_with_human")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 

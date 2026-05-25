@@ -1,1 +1,0 @@
-{"image_id":"000000475223","expected_species":"bird","expected_count":2,"actual_count_visible":1,"eyes":[{"eye_idx":1,"animal_idx":0,"side":"single","bbox":[251,260,260,266],"confidence":0.85,"reason":"squacco heron 側面可見單眼，黃色虹膜清晰"}],"notes":"左側 squacco heron 側面只見單眼（右眼）；右側遠處小鳥（疑似秧雞/水雞）側面朝左但眼部解析度過低且被植被陰影遮擋，無法可靠定位 bbox 故不標"}

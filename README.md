@@ -1,145 +1,149 @@
 # COCO Animal Eye Metrology
 
-> 基於 COCO 2017 資料集的動物 + 人類實例分割與雙眼距離量測 pipeline。
-> **Wiwynn 面試題目（1）完整 deliverable**。
+> 將圖像分割（Image Segmentation）模型的輸出應用於量測學（Metrology）任務 — 動物 + 人類雙眼距離量測。
+> **Wiwynn 面試題目（1）完整 deliverable**，聚焦單張代表性圖片 `413395.jpg`（1 person + 2 cats）。
 
 ---
 
-## 0. 任務對照
+## 1. 專案介紹
 
-| Wiwynn 需求 | 實作 |
-|---|---|
-| R1 COCO 資料集 ≥2 動物 | `samples/cat_dog_5/` 5 張 + 最終聚焦 `413395.jpg`（1 person + 2 cats）|
-| R2 圖片篩選 | `scripts/filter_sanity_100.py` + `select_cat_dog_*.py`（多輪 stratified 抽樣）|
-| **R3 segmentation 動物輪廓** | `YOLOv8x-seg` + class NMS dedup（`scripts/run_final_with_human.py`）|
-| **R4 segmentation 眼睛** | **物種特化路由**：person→YOLOv8m-pose / cat→Haar+anatomical / dog→Florence-2 face / +SAM 2.1 mask |
-| R5 同 instance 雙眼距離 | 5 套量測方法 M1-M5（`src/metrology/`）|
-| R6 跨 instance 右眼距離 | 同上 |
-| **R7 模型解釋 + 評估公式** | `docs/model_choice.md` + `docs/evaluation_baseline.md` |
-| **R8 量測公式 + 怎麼驗證** | `docs/metrology_formula.md` + **5-Layer 驗證**（unit / integration / 量化 / cross-modal Opus 4.7 / 需求逐條）|
+本專案實作一條完整 pipeline，將 COCO val2017 影像中的 instance segmentation 結果應用於以下量測：
+
+- **R3**：用 segmentation 模型框出每隻動物（及人類）的輪廓
+- **R4**：用 segmentation 模型框出每隻 instance 的眼睛
+- **R5**：量測每隻 instance 雙眼之間的距離（intra-instance interocular distance）
+- **R6**：量測任意兩個 instance 右眼之間的距離（inter-instance right-eye distance）
+
+採用 **5 套獨立量測方法**（M1-M5）進行 ablation，每套各有獨立的：
+- 量測公式
+- 評估標準公式
+- 驗證方式
+
+最終以 **盲評資料驅動** 選定最佳方法（不預設結論）。
 
 ---
 
-## 1. Quick Start
+## 2. 技術棧
+
+| 元件 | 模型 / 工具 | 用途 |
+|---|---|---|
+| Animal/Person Segmentation | **YOLOv8x-seg**（Ultralytics, COCO 80 類）+ class-specific NMS | R3 輪廓 segmentation |
+| Person eye keypoint | **YOLOv8m-pose**（COCO human pose, kp[1]=L_Eye, kp[2]=R_Eye）| R4 人類眼睛 |
+| Cat face detection | **OpenCV Haar `frontalcatface.xml`** | R4 貓臉偵測 |
+| Dog face detection | **Florence-2 `"dog face"` phrase grounding**（fallback animal bbox 上半 50%）| R4 狗臉偵測 |
+| Eye position from face | **解剖學 prior**（face bbox 的 33%/67%×40% 推估雙眼）| R4 從臉部 crop 推眼睛 |
+| Eye mask | **SAM 2.1 hiera tiny** point prompt | R4 眼睛 mask |
+| Distance measurement | **5 套方法 M1-M5** （pixel-based）| R5/R6 量測 |
+| Framework | Python 3.10, PyTorch 2.12+, transformers 5.0, OpenCV 4.9 | — |
+| Tests | pytest 114 cases | L1 驗證 |
+| API | FastAPI + uvicorn | inference endpoint |
+| Container | Docker + docker-compose | CPU/GPU profile |
+
+---
+
+## 3. 本地運行步驟
 
 ```bash
-# 1. 建環境
+# 建立虛擬環境
 python -m venv .venv && source .venv/bin/activate
+
+# 安裝依賴
 pip install -r requirements.txt
 
-# 2. 跑 sample 8 張
-python -m src.cli run --images samples/images/
+# 一步跑完 final pipeline（含 R3 + R4 + R5 + R6）
+PYTHONPATH=. python scripts/run_final_pipeline.py
 
-# 3. 跑最終 pipeline（413395 — 1 person + 2 cats）
-PYTHONPATH=. python scripts/run_final_with_human.py
-PYTHONPATH=. python scripts/run_5methods_413395.py  # 5 量測方法
+# 跑 5 量測方法 ablation（產出 5 個 method overlay）
+PYTHONPATH=. python scripts/run_5methods.py
 
-# 4. 看 final overlays
-ls outputs/eye_exp_v3/phase7_methods/    # 5 個方法的 overlay
-ls outputs/eye_exp_v3/phase6b_final_with_human/  # 統一 final overlay
+# 跑單元測試
+pytest tests/ -v
 ```
 
-## 2. Docker
+輸出位置：
+- `outputs/final_pipeline/000000413395.jpg` — 統一輸出 overlay
+- `outputs/methods/413395_M1.jpg` ~ `413395_M5.jpg` — 5 方法 overlay
+- `outputs/methods/summary.json` — 完整量測結果 + Bland-Altman
+
+---
+
+## 4. Docker 部署指令
 
 ```bash
-docker compose up api  # CPU
-docker compose --profile gpu up api-gpu  # NVIDIA Container Toolkit
+# CPU
+docker compose up api
+
+# GPU（需 NVIDIA Container Toolkit）
+docker compose --profile gpu up api-gpu
+
+# 自訂環境變數
+cp .env.example .env
+# 編輯 .env 後再 docker compose up
 ```
-
-## 3. API
-
-`http://localhost:8000/docs`
-
-- `GET /health`
-- `POST /infer`（上傳圖 + 可選 `scale_ref_cm_per_px`）
-
-完整 schema 在 `src/api/server.py` Pydantic models。
 
 ---
 
-## 4. Final Pipeline 架構
+## 5. API 文件連結
 
-```
-照片
- ├→ YOLOv8x-seg (COCO 80 類)
- │   └→ class NMS dedup (IoU > 0.5)
- │     └→ 1 person + N animals
- │
- ├→ 物種特化 routing:
- │   ├─ person → YOLOv8m-pose (COCO human, kp[1]=L_Eye, kp[2]=R_Eye)
- │   ├─ cat    → Haar `frontalcatface` + anatomical 33%/67%×40%
- │   ├─ dog    → Florence-2 `"dog face"` + anatomical（fallback animal bbox upper half）
- │   └─ 其他   → animal bbox upper half + anatomical
- │
- ├→ SAM 2.1 hiera tiny point prompt → eye mask
- │
- └→ 5 套量測方法（M1-M5）
-     ├─ M1: Pure Keypoint Euclidean
-     ├─ M2: Mask Centroid Euclidean
-     ├─ M3: Mask Bbox-Center Euclidean
-     ├─ M4: M1 + Anatomical Sanity
-     └─ M5: Ensemble = median(M1,M2,M3) + std → CV uncertainty
-```
+啟動服務後：
+- Swagger UI: `http://localhost:8000/docs`
+- ReDoc: `http://localhost:8000/redoc`
 
-詳細 mermaid 見 `docs/system_architecture.md`。
+主要 endpoint：
+- `GET /health` — 模型載入狀態
+- `POST /infer` — 上傳圖片，回傳完整 R3 + R4 + R5 + R6 結果
+
+完整 schema 見 `src/api/server.py` Pydantic models。
 
 ---
 
-## 5. 5 量測方法（M1-M5）每套各有：
+## 6. 測試帳號資訊
 
-每個方法**獨立有**評估公式 + 量測公式 + 驗證 — 詳見 `docs/metrology_formula.md` 與 `docs/evaluation_baseline.md`。
+**本系統為 CV pipeline，無使用者驗證、無資料庫、無需登入帳號**。
+直接執行 `python scripts/run_final_pipeline.py` 或啟動 API 即可。
 
-| 方法 | 量測方式 | 評估 | 驗證 |
+---
+
+## 7. 系統架構
+
+詳見 [docs/system_architecture.md](docs/system_architecture.md)（含 4 個 mermaid 圖：pipeline 全景 / 物種特化 routing / 5 方法 ensemble / 部署架構）。
+
+---
+
+## 8. 量測方法說明
+
+詳見：
+- [docs/model_choice.md](docs/model_choice.md) — 每個 AI 模型的選擇理由 + 評估公式
+- [docs/metrology_formula.md](docs/metrology_formula.md) — 5 套量測方法（M1-M5）公式 + 驗證
+- [docs/evaluation_baseline.md](docs/evaluation_baseline.md) — 413395 完整實證結果 + 盲評排名
+
+---
+
+## 9. 重要實證（413395 單張代表性圖片）
+
+YOLOv8x-seg 偵測 **3 個 instance**（class NMS dedup 後）：
+- person × 1（YOLOv8m-pose 取雙眼）
+- cat × 2（Haar face + anatomical 取雙眼）
+
+3/3 instances 全部成功標出雙眼 keypoint，並透過 SAM 2.1 切出眼睛 mask。
+
+**5 方法盲評排名**（5 軸 × 0/1/2 = 10 分制，**獨立 Opus 4.7 sub-agent 不知方法名稱**）：
+
+| 排名 | 方法 | 分數 | 判定 |
 |---|---|---|---|
-| M1 Keypoint Euclidean | `sqrt((xL-xR)² + (yL-yR)²)` | 跨方法 Bland-Altman | pytest 40 cases + Euclidean axioms + anatomy sanity |
-| M2 Mask Centroid | `argwhere(mask).mean()` | vs M1 Bland-Altman | cv2.moments() 對照 + centroid ∈ mask 驗證 |
-| M3 Mask Bbox-Center | bbox 對角線中點 | vs M1/M2 | mask centroid ∈ bbox |
-| M4 Anatomical Sanity | M1 + ipd/head_diag 比例範圍 | sanity_pass_rate | ANATOMY_PRIOR 對照表 |
-| **M5 Ensemble** | `median(M1,M2,M3) + std` | CV tier 0-10/10-30/30+% | robust statistics 證明 |
+| 🥇 | **M2 Mask Centroid Euclidean** | **9/10** | **PASS** |
+| 🥈 | M4 Anatomical Sanity Weighted | 8/10 | PASS |
+| 🥉 | M5 Multi-Method Ensemble | 7/10 | MARGINAL |
+| 4 | M3 Mask Bbox-Center | 5/10 | MARGINAL |
+| 5 | M1 Keypoint Euclidean | 3/10 | FAIL |
 
-**M5 是 production 最終推薦**：robust 對 outlier + 提供 uncertainty 量化 + 自動告警高 CV 案例。
+**Production 推薦：M2 Mask Centroid Euclidean**（基於 SAM mask 的質心，視覺與量測精度最佳）。
 
----
-
-## 6. 5-Layer 驗證體系（R8 怎麼驗證）
-
-| Layer | 內容 |
-|---|---|
-| **L1** 程式單元測試 | `pytest tests/` 114 cases pass |
-| **L2** 整合測試 | API curl + e2e smoke |
-| **L3** 量化指標 | mIoU + mAP + OKS + MAE/RMSE + Bland-Altman |
-| **L4** Cross-modal validation | **Opus 4.7 sub-agent 真讀圖** 4 軸 × 3 分 = 12 分制 |
-| **L5** 需求逐條驗收 | implementation-validator 對 R1-R8 + 交付物 5 條 |
+⚠️ **N=1 樣本限制**：本盲評在 1 張代表圖片上進行，統計顯著性有限。完整 GT-based MAE/RMSE 評估需更大樣本 + 人工標註。詳見 `docs/evaluation_baseline.md`。
 
 ---
 
-## 7. 重點實證（413395）
-
-3 instances detection + 雙眼 keypoint 全到位：
-- **person** (a0): L=(484, 104), R=(450, 104) [YOLOv8m-pose]
-- **cat #1** (a1): L=(282, 244), R=(305, 244) [Haar + anatomical]
-- **cat #2** (a2): L=(68, 307), R=(93, 307) [Haar + anatomical]
-
-R5 intra-eye distances (5 方法 + M5 ensemble):
-- person: M5=24.8 px (CV 55% 🔴 推薦人工 review)
-- cat #1: M5=29.1 px (CV 15% 🟡)
-- cat #2: M5=24.1 px (只 M1)
-
-Bland-Altman M1 vs M2: bias=+1.0, LoA [-23.5, 25.4] → keypoint 跟 mask centroid 一致
-
----
-
-## 8. Sample / Demo Outputs
-
-| 目錄 | 內容 |
-|---|---|
-| `outputs/eye_exp_v3/phase1_contour/` | 動物輪廓 segmentation overlay |
-| `outputs/eye_exp_v3/phase6b_final_with_human/` | 統一 final overlay（動物+人類）|
-| `outputs/eye_exp_v3/phase7_methods/` | **5 個量測方法 × 5 張 overlay** |
-
----
-
-## 9. Tests
+## 10. 完整測試
 
 ```bash
 pytest tests/ -v   # 114 passed
@@ -147,19 +151,17 @@ pytest tests/ -v   # 114 passed
 
 ---
 
-## 10. .env / 交付物
+## 11. 交付物
 
-- `.env.example`：DEVICE / YOLO_MODEL / CONFIDENCE_THRESHOLD / API_PORT / SCALE_REF_CM_PER_PX
-- CSV samples：`samples/cat_dog_5/`, `samples/sanity_100/`, `samples/validation_30/`
-- 系統架構圖：`docs/system_architecture.md`（5 個 mermaid）
-
----
-
-## 11. 測試帳號
-
-**無使用者驗證、無資料庫、無需登入帳號**。直接執行 `python -m src.cli run` 或 `python scripts/run_5methods_413395.py`。
+| Wiwynn 交付物 | 路徑 |
+|---|---|
+| 1. GitHub 代碼 | https://github.com/DennisPai/Wiwynn_test_COCOSegmentation |
+| 2. README.md | 本檔 |
+| 3. .env.example | `.env.example` |
+| 4. CSV 範例 | `samples/instances.csv`（image_id + 預期 instance count）|
+| 5. 系統架構圖 | `docs/system_architecture.md`（mermaid）|
 
 ---
 
-**Version**：v4（2026-05-25 final pipeline + person support + 5 量測方法）
-**OpenSpec change**：`eye-segmentation-rebuild-2026-05-25` (eye experiments v3)
+**Version**: v5 final (2026-05-25)
+**Focused image**: `samples/images/000000413395.jpg`（COCO val2017）

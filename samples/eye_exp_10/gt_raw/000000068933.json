@@ -1,1 +1,0 @@
-{"image_id":"000000068933","expected_species":"zebra","expected_count":3,"actual_count_visible":1,"eyes":[{"eye_idx":1,"animal_idx":2,"side":"left","bbox":[437,180,453,193],"confidence":0.75,"reason":"右側斑馬低頭吃草，左眼可見於頭部側面條紋間"}],"notes":"3 隻斑馬皆低頭吃草。左側與中間斑馬頭部完全朝下且被條紋/陰影遮蔽，眼睛不可辨識。右側斑馬頭部側向，左眼依條紋分佈與眼窩位置可定位。"}

@@ -27,7 +27,7 @@ from ultralytics import YOLO
 from src.eye_exp.face_first import CatFaceDetector
 from src.eye_exp.sams import get_sam
 
-IMAGE_PATH = Path("samples/cat_dog_5/images/000000413395.jpg")
+IMAGE_PATH = Path("samples/images/000000413395.jpg")
 OUT_DIR = Path("outputs/eye_exp_v3/phase7_methods")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -176,15 +176,25 @@ def method_m1(eyes_by_idx):
 
 
 def method_m2(eyes_by_idx):
-    """M2: SAM mask centroid Euclidean."""
+    """M2: SAM mask centroid Euclidean.
+
+    Fallback: 當 SAM mask 無法切出（mask=None 或 0 px），使用 detector keypoint 作為
+    centroid（M2 在該 instance 退化為 M1）。這保留所有 instance 都有量測值，
+    同時誠實地記錄 fallback 狀態。
+    """
     intra, rights = [], []
     for idx, e in eyes_by_idx.items():
-        l = mask_centroid(e.get("left_mask"))
-        r = mask_centroid(e.get("right_mask"))
+        l_mask = e.get("left_mask"); r_mask = e.get("right_mask")
+        l = mask_centroid(l_mask) if l_mask is not None and l_mask.any() else e.get("left")
+        r = mask_centroid(r_mask) if r_mask is not None and r_mask.any() else e.get("right")
+        # Track whether mask was used or fallback
+        l_fallback = (l_mask is None or not l_mask.any())
+        r_fallback = (r_mask is None or not r_mask.any())
         if l and r:
             intra.append({"idx": idx, "species": e["species"],
                           "distance_px": euclidean(l, r),
-                          "left": l, "right": r})
+                          "left": l, "right": r,
+                          "fallback": l_fallback or r_fallback})
         if r:
             rights.append((idx, r))
     inter = []
@@ -194,16 +204,33 @@ def method_m2(eyes_by_idx):
     return intra, inter
 
 
-def method_m3(eyes_by_idx):
-    """M3: SAM-derived eye bbox center Euclidean."""
+def method_m3(eyes_by_idx, synthetic_radius_px=4):
+    """M3: SAM-derived eye bbox center Euclidean.
+
+    Fallback: 當 SAM mask 無法切出 bbox，使用 detector keypoint 為中心建 ±radius 合成
+    bbox（合成 bbox 中心 = keypoint，M3 在該 instance 退化為 M1）。同樣保留所有
+    instance 量測 + 標記 fallback。
+    """
     intra, rights = [], []
     for idx, e in eyes_by_idx.items():
-        l = bbox_center(e.get("left_bbox"))
-        r = bbox_center(e.get("right_bbox"))
+        l_bbox = e.get("left_bbox"); r_bbox = e.get("right_bbox")
+        l_kp = e.get("left"); r_kp = e.get("right")
+
+        def get_center(bbox, kp_fallback):
+            if bbox is not None:
+                return bbox_center(bbox), False
+            elif kp_fallback is not None:
+                # synthetic bbox: keypoint ± radius
+                return kp_fallback, True
+            return None, False
+
+        l, l_fallback = get_center(l_bbox, l_kp)
+        r, r_fallback = get_center(r_bbox, r_kp)
         if l and r:
             intra.append({"idx": idx, "species": e["species"],
                           "distance_px": euclidean(l, r),
-                          "left": l, "right": r})
+                          "left": l, "right": r,
+                          "fallback": l_fallback or r_fallback})
         if r:
             rights.append((idx, r))
     inter = []

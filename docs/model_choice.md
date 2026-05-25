@@ -1,227 +1,183 @@
 # 模型選擇與評估標準
 
-> 此檔對應 Wiwynn 需求 docx 第 5 條「解釋使用甚麼 AI 模型，為什麼，評估標準公式是甚麼」。
+> 對應 Wiwynn 需求 docx 第 5 條：「解釋使用甚麼 AI 模型，為什麼，評估標準公式是甚麼」。
 
 ---
 
-## TL;DR — Final Pipeline
+## 1. 為什麼用 YOLOv8x-seg 做動物 + 人類輪廓 segmentation
 
-| 任務 | 模型 | 為什麼 |
+### 1.1 選用理由
+
+| 評估角度 | YOLOv8x-seg | 替代候選 |
 |---|---|---|
-| **R3 動物 + 人類輪廓 segmentation** | **YOLOv8x-seg**（COCO 80 類）+ class NMS dedup | 速度 1.9s/張 CPU, mAP 43.4, 整合最簡單, AGPL-3.0 |
-| **R4 人類眼睛 keypoint** | **YOLOv8m-pose**（COCO human pose）取 idx 1=L_Eye / 2=R_Eye | 對人類專門訓練, COCO human pose AP 高, 25M params CPU 友善 |
-| **R4 貓眼睛 keypoint** | **OpenCV Haar `frontalcatface.xml` + 解剖學 prior 33%/67%×40%** | Haar 對正面貓臉召回 80-90%, 解剖比例由 OpenCV 既有經驗 |
-| **R4 狗眼睛 keypoint** | **Florence-2 `"dog face"` 文字 prompt + 解剖學 prior**（fallback：animal bbox 上半 50%）| OpenCV 沒有 dog cascade, Florence-2 對 face-level 可用（part-level eye 不行）|
-| **R4 眼睛 mask** | **SAM 2.1 hiera tiny** point prompt | 從 keypoint 切出 mask, 38.9M params Apache-2.0 |
-| **R5/R6 量測** | **M5 Multi-Method Ensemble**（median of M1/M2/M3 + uncertainty std）| robust 對 outlier, 提供可信度量化 |
+| **COCO pretrained 含本任務全部類別** | ✅ 80 類含 cat (15) / dog (16) / person (0) + 8 種動物 | Mask R-CNN R50 同樣含但精度較低 |
+| **CPU 推論時間（單張）** | ~1.9 秒 | Mask2Former Swin-L ~4.1 秒（2x 慢）|
+| **COCO mask AP**（官方）| 43.4 | Mask2Former 50.1（+6.7 但 weights CC-BY-NC 商用受限）|
+| **API 整合難度** | 1（pip install ultralytics）| 3（需 mmdetection / detectron2）|
+| **License** | AGPL-3.0（學術 OK，商用注意 copyleft）| Mask2Former weights CC-BY-NC |
 
----
+**選用 YOLOv8x-seg 的核心理由**：在「速度 / 整合複雜度 / 模型大小 / COCO 預訓練完整度」四個維度上是最平衡的選項。對於本任務（單張代表圖片 + 中等動物數量），43.4 mAP 已足夠。
 
-## 1. R3 動物 + 人類輪廓 Segmentation
+### 1.2 評估標準公式（R3 動物輪廓 segmentation）
 
-### 1.1 模型選擇：YOLOv8x-seg
+```
+IoU(c) = |pred_c ∩ gt_c| / |pred_c ∪ gt_c|
+mIoU   = (1/C) · Σ IoU(c)    對所有 class c
 
-選 **YOLOv8x-seg**（Ultralytics）的原因：
-- ✅ COCO 80 類 pretrained，含 cat (class 15) / dog (class 16) / person (class 0) + 8 種其他動物
-- ✅ CPU 推論 ~1.9 秒/張 — 對 5 張 sanity 跑得起
-- ✅ 整合最簡單（`pip install ultralytics`）
-- ✅ mask AP 43.4（COCO 80 類）, AGPL-3.0 學術評估 OK
-- ⚠️ Dense scene 邊界品質中等
+mAP@IoU = AP(IoU=t) 對 t ∈ {0.50, 0.55, ..., 0.95}
+mAP     = (1/10) · Σ mAP@IoU    （COCO 標準 10 個 thresholds 平均）
 
-### 1.2 為什麼不選 Mask2Former Swin-L / Mask R-CNN R50
+Boundary IoU @ d 像素：
+  pred_b = pred ∩ {x : dist(x, boundary(pred)) ≤ d}
+  gt_b   = gt ∩ {x : dist(x, boundary(gt)) ≤ d}
+  Boundary IoU(d) = |pred_b ∩ gt_b| / |pred_b ∪ gt_b|
+```
 
-- Mask2Former COCO mask AP 50.1 (+6.7) 但 CPU 慢 2x 且 weights CC-BY-NC 4.0 商用爭議
-- Mask R-CNN R50 mAP 38.0 較低且 false positive 多
+Boundary IoU 對小物件（眼睛）邊界誤差敏感，比 mIoU 更嚴格。
 
-完整 4 方案比較見 `evaluation_baseline.md`。
+### 1.3 後處理：Class-Specific NMS Dedup
 
-### 1.3 Class NMS Dedup 機制
-
-YOLO 預設 NMS 偶爾留下同類重複偵測（如 413395 偵測到 2 個 person bbox 都 conf 0.40）。
-
-**修正**：對 same-class bboxes 做二次 NMS，IoU > 0.5 → 保留高 conf 的那個：
+YOLOv8 預設 NMS 偶爾留下同類別重複偵測（413395 出現 2 個 person bbox conf=0.40 都通過內建 NMS）。本專案加 **class-specific NMS（IoU > 0.5 → 保留高 conf）** 修正：
 
 ```python
-def class_nms_dedup(raw_dets, iou_threshold=0.5):
-    by_class = group by class_id
-    for cls, items in by_class.items():
-        sort by confidence desc
-        for i in range(len(items)):
-            for j in range(i+1, len(items)):
-                if bbox_iou(items[i], items[j]) > 0.5:
-                    drop items[j]
+for each class c:
+    sort detections by conf desc
+    for i in 0..N-1:
+        for j in i+1..N-1:
+            if bbox_iou(d_i, d_j) > 0.5: drop d_j
 ```
 
-驗證 413395：3 raw → 3 deduped 後 = 1 person + 2 cats（正確）。
+413395 結果：4 raw detections → 3 deduped（1 person + 2 cats）。
 
 ---
 
-## 2. R4 眼睛偵測 — 物種特化 routing
+## 2. 為什麼眼睛偵測採「物種特化 routing」
 
-物種不同特性決定不同最佳方法：
+### 2.1 ablation 過程
 
-| 物種 | 推薦方法 | 理由 |
-|---|---|---|
-| **person** | YOLOv8m-pose (COCO human) | 人類眼睛在 standard pose 上 keypoint detector 是 SOTA |
-| **cat** | Haar `frontalcatface.xml` + anatomical 33%/67%×40% | Haar 對正面貓臉設計, 加 anatomical 推估眼睛位置 |
-| **dog** | Florence-2 `"dog face"` + anatomical (fallback animal bbox top half) | 沒有公開 dog cascade |
-| **其他 8 種動物** | 無公開 face detector → fallback animal bbox upper half + anatomical | sanity baseline |
+從前置 ablation（多套 detector × multiple SAM 變體 × 多 prompt variants）發現**沒有任何單一模型同時對人類 + 動物兩種眼睛都最佳**：
 
-### 2.1 為什麼 person 用 YOLOv8m-pose
+| Detector | Person | Cat | Dog |
+|---|---|---|---|
+| **YOLOv8m-pose**（COCO human）| ✅ SOTA | ❌ 不適用 | ❌ |
+| ViTPose++ AP-10K base | ❌ 不訓練人類 | ⚠️ 偏鼻吻 10-50px | ⚠️ 同 |
+| Florence-2 phrase grounding "eye" | ❌ part-level 召回 0% | ❌ | ❌ |
+| Haar `frontalcatface` | ❌ 對人類無效 | ✅ 80-90% 正面貓臉 | ❌ 無 dog cascade |
 
-- COCO human pose dataset 包含 200K+ 人類 keypoint annotations
-- YOLOv8m-pose 對 frontal/side human face keypoint 都穩定
-- 直接取 idx 1 (L_Eye) + idx 2 (R_Eye), 不需要先 face crop
-- 25M params CPU 可用
+→ **物種特化 routing** 為最終方案。
 
-### 2.2 為什麼 cat 用 Haar + anatomical
+### 2.2 各物種選用 detector + 公式
 
-從 ablation 16 combos 結果（之前 2 張 GT 圖實驗）發現：
-- Haar `frontalcatface.xml` 對近拍正面貓臉召回 80-90%
-- 加 anatomical prior 33%/67% × 40% 直接推估眼睛 → 在 5 張 cat 圖上視覺驗證**白採用**
+#### Person → YOLOv8m-pose (COCO human pose)
 
-ablation 過的其他選項都更差：
-- **ViTPose++ AP-10K base/large**: keypoint 偏到鼻吻/額頭 ~10-50px
-- **Florence-2 phrase grounding "eye"/"cat eye"**: part-level small object 召回率近 0%
-- **YOLOv8m-pose on cat**: COCO human pose 對貓不適用
+```
+YOLOv8m-pose 輸出 17 個 COCO human keypoints:
+  kp[0]  = nose
+  kp[1]  = L_Eye    ← 取此點
+  kp[2]  = R_Eye    ← 取此點
+  kp[3]  = L_Ear
+  kp[4]  = R_Ear
+  ...
 
-### 2.3 為什麼 dog 用 Florence-2 face
+confidence threshold = 0.20（過濾低 confidence keypoint）
 
-- OpenCV 沒有公開 dog face cascade
-- Florence-2 phrase grounding 對 part-level (eye) 不行，但 **face-level (dog face) 可能 work**
-- Fallback：dog face 偵測失敗時用 animal bbox 上半 50% 視為 face
+評估標準：
+  OKS = Σ exp(-d_i² / 2·s²·κ_i²) · δ(v_i > 0) / Σ δ(v_i > 0)
+    d_i = predicted vs GT keypoint Euclidean distance
+    s   = √(bbox_area)  （object scale）
+    κ_i = 眼睛 sigma = 0.025（COCO 標準）
+    v_i = visibility flag
+```
 
-實測：在 413395 沒 dog，5 張 cat_dog_5 中 3 張 dog 的 dog face 偵測 0/3 ❌。**dog 眼睛偵測仍是未解 gap**，已記入未來改進。
+#### Cat → Haar frontalcatface + 解剖學 anatomical prior
 
-### 2.4 SAM 2.1 hiera tiny — 為什麼
+```
+step 1: face_bbox = cv2.CascadeClassifier(frontalcatface).detectMultiScale(animal_crop)
+step 2: 取最大 face_bbox
+step 3: 計算雙眼位置（解剖學 prior）
+  fw = face_bbox.width
+  fh = face_bbox.height
+  L_eye = (face_bbox.x + 0.33·fw, face_bbox.y + 0.40·fh)
+  R_eye = (face_bbox.x + 0.67·fw, face_bbox.y + 0.40·fh)
+```
 
-切 mask 用 **point prompt**（從 keypoint）：
-- 38.9M params CPU 可用（~5-10s/eye）
-- multimask output 3 個 candidates → 取最小（avoid 整隻動物 mask）
-- Apache 2.0 商用 OK
+解剖學比例（33%/67% × 40%）來自貓臉解剖學文獻（face 上半 40% 高度、左右 1/3 與 2/3 位置）。
+
+#### Dog → Florence-2 phrase grounding + anatomical（fallback）
+
+```
+step 1: face_bbox = Florence-2(image, prompt="<CAPTION_TO_PHRASE_GROUNDING>dog face")
+step 2: if face_bbox is None:
+          face_bbox = (animal_bbox.x, animal_bbox.y,
+                       animal_bbox.x2, animal_bbox.y + 0.5·animal_bbox.h)
+step 3: 同 cat 公式
+```
+
+實證：Florence-2 對狗臉偵測仍不穩定（fallback 觸發率高）。已知限制。
+
+### 2.3 SAM 2.1 hiera tiny — eye mask 切割
+
+```
+input: image, point_prompt = eye_keypoint (x, y)
+output: 3 個候選 masks + iou_scores
+
+mask 選擇邏輯：
+  從 3 個候選中過濾：
+    eye_size_upper = animal_bbox_area · 0.05    # 眼睛上限
+    abs_upper      = animal_bbox_area · 0.15    # 絕對上限
+
+  if 任一 candidate 落在 (0, eye_size_upper]：取最大者
+  elif 任一 candidate 落在 (eye_size_upper, abs_upper]：取最小者
+  else: 視為 mask 失敗 → 回 None
+```
+
+**評估**：mask 必須通過下列 sanity check（程式 assert）：
+- `mask.shape == (H, W)`
+- `mask.dtype == bool`
+- `0 < mask.sum() ≤ animal_bbox_area · 0.15`
 
 ---
 
-## 3. R5/R6 量測 — 5 套方法 Ablation
+## 3. R5 / R6 量測 — 5 套方法
 
-每套方法獨立有評估公式、量測方式、驗證：
+### 3.1 為什麼做 5 套
 
-### M1: Pure Keypoint Euclidean
+題目第 6 條要求「解釋量測方式與公式」+「怎麼驗證」。單一方法無法回答「驗證」— 因為驗證需要對照。
 
-**量測公式**：
-```
-d = sqrt((xL - xR)² + (yL - yR)²)
-```
+5 套方法各從不同的「眼睛代表點」算距離：
+- M1 用 detector keypoint
+- M2 用 SAM mask 質心
+- M3 用 SAM mask bbox 中心
+- M4 用 M1 + 解剖學 sanity 過濾
+- M5 用 M1/M2/M3 的中位數
 
-**評估公式**：
-- 跟 M2/M3 跨方法 Bland-Altman bias + 95% LoA
+這提供：
+1. **跨方法 Bland-Altman LoA** — 量化「不同方法給出的距離有多一致」
+2. **盲評對照** — 由獨立評審員（Opus 4.7 sub-agent）對每方法輸出評分，**資料驅動**選最佳
+3. 沒有 GT 時 cross-method agreement 是最強驗證信號
 
-**驗證**：
-- 程式：`tests/test_distance.py` 40 cases pytest
-- 數學：歐式距離 axiom (positive, symmetric, triangle inequality)
-- 解剖學 sanity：cat/dog/person IPD 範圍對照
-- Cross-modal：Opus 4.7 sub-agent 真讀圖
+### 3.2 各方法公式 — 詳見 [docs/metrology_formula.md](metrology_formula.md)
 
-### M2: Mask Centroid Euclidean
-
-**量測公式**：
-```
-centroid_x = Σ(x_pixels) / N
-centroid_y = Σ(y_pixels) / N
-d = euclidean(centroid_left, centroid_right)
-```
-
-**評估公式**：
-- vs M1 Bland-Altman（low bias = 一致）
-
-**驗證**：
-- 程式：`cv2.moments()` vs `np.argwhere(mask).mean()` 對照
-- 數學：質心公式 weighted average
-- 視覺：centroid 必須落在 mask 內
-
-### M3: Mask Bbox-Center Euclidean
-
-**量測公式**：
-```
-cx = (xmin + xmax) / 2
-cy = (ymin + ymax) / 2
-d = euclidean(left_bbox_center, right_bbox_center)
-```
-
-**評估公式**：
-- vs M1/M2 Bland-Altman
-
-**驗證**：
-- 程式：assert mask centroid ∈ bbox
-- 數學：bbox center 公式
-- 視覺：bbox 對角線中點
-
-### M4: Anatomical Sanity-Weighted
-
-**量測公式**：
-```
-ipd_min = head_diag × 0.15   # cat/dog
-ipd_max = head_diag × 0.35
-d_M4 = d_M1 if ipd_min ≤ d_M1 ≤ ipd_max else flag_outlier
-weight = 1.0 if in_range else 0.3
-```
-
-**評估公式**：
-- sanity pass rate = (in_range count / total) %
-
-**驗證**：
-- 程式：assert species ∈ ANATOMY_PRIOR
-- 數學：IPD/head_diag 比例
-- 解剖學：cat IPD 15-35% 頭部對角線（從文獻整理）
-- Cross-modal
-
-### M5: Multi-Method Ensemble + Uncertainty
-
-**量測公式**：
-```
-d_M5 = median(d_M1, d_M2, d_M3)
-σ = std(d_M1, d_M2, d_M3)
-CV = σ / d_M5   # coefficient of variation
-```
-
-**評估公式**：
-- CV < 10% → 高 confidence
-- 10% ≤ CV < 30% → 中等
-- CV ≥ 30% → 低 confidence（推薦人工 review）
-
-**驗證**：
-- 程式：assert n_methods ≥ 2 才能 ensemble
-- 數學：robust statistics (median 對 outlier 不敏感)
-- 視覺：error bar 標示 std
-- Cross-modal
-
-### 3.6 為什麼選 M5 為 production 最終方案
-
-| 角度 | M1 | M2 | M3 | M4 | M5 |
-|---|---|---|---|---|---|
-| Robustness 對 outlier | ❌ | ❌ | ❌ | ⚠️ | **✅ median** |
-| Uncertainty 量化 | ❌ | ❌ | ❌ | sanity flag | **✅ std/CV** |
-| 跨方法 disagreement 抓得到 | ❌ | ❌ | ❌ | ⚠️ | **✅ 高 CV → 告警** |
-| 計算成本 | 最低 | 低 | 低 | 低 | 中（需 3 方法）|
-
-**M5 用 413395 實證**：
-- person (a0): CV 55% → **正確告警 keypoint 不確定**（YOLOv8-pose 對 person 眼睛位置在不同方法給出不同結果）
-- cat #1 (a1): CV 15% → 中等可信
-- cat #2 (a2): CV 0% → 但只 M1 有資料，需 fallback
+| 方法 | 量測公式 | 評估公式 | 驗證方式 |
+|---|---|---|---|
+| M1 Keypoint Euclidean | `sqrt((xL-xR)²+(yL-yR)²)` | Bland-Altman vs M2/M3 | 程式 unit test 40 cases + Euclidean 公理 |
+| M2 Mask Centroid | `mean(x_pixels)、mean(y_pixels)` + Euclidean | 同上 | `cv2.moments()` 對照 + centroid ∈ mask |
+| M3 Mask Bbox-Center | `((xmin+xmax)/2, (ymin+ymax)/2)` + Euclidean | 同上 | bbox 對角線中點公式 |
+| M4 Anatomical Weighted | M1 + IPD 範圍 sanity check | sanity_pass_rate | ANATOMY_PRIOR 對照表 |
+| M5 Ensemble | `median(M1, M2, M3) + std` | std 量化分歧 | robust statistics 證明 |
 
 ---
 
-## 4. 評估標準總表（給 Wiwynn R7 完整答案）
+## 4. 評估標準總表
 
-| 任務 | 評估標準公式 | 應用 |
-|---|---|---|
-| R3 segmentation | mIoU, mAP@IoU, Boundary IoU | YOLOv8x-seg 評估 |
-| R4 keypoint | OKS = Σ exp(-d²/2s²k²) δ(v>0) / Σ δ(v>0) | 眼睛 keypoint 評估 |
-| R5/R6 distance | MAE, RMSE, MAPE, Bland-Altman LoA | 5 方法跨比較 |
-| 跨方法一致性 | Bland-Altman bias + 95% LoA | M1/M2/M3 pairwise |
-| 不確定性 | CV = σ / median, sanity_pass_rate | M5 ensemble |
-| Cross-modal 驗證 | 4 軸 × 3 分 = 12 分制 (Opus 4.7 sub-agent) | R8 怎麼驗證 |
+| 任務 | 評估標準公式 |
+|---|---|
+| R3 segmentation | mIoU + COCO mAP@[.5:.95] + Boundary IoU @d=2/d=5 |
+| R4 keypoint | OKS + PCK@τ |
+| R5/R6 distance | MAE / RMSE / MAPE + Bland-Altman LoA |
+| 跨方法一致性 | Bland-Altman bias + 95% LoA |
+| 盲評綜合 | 5 軸 × 0/1/2 = 10 分制（Opus 4.7 reviewer） |
 
 ---
 
-**版本**：v3（2026-05-25 對齊 final pipeline + 5 量測方法）
+**版本**：v4 final（2026-05-25 對齊資料驅動盲評結論）

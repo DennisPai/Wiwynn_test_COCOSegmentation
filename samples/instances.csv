@@ -1,0 +1,2 @@
+image_id,file_name,expected_instances,expected_species,note
+000000413395,000000413395.jpg,3,person+cat+cat,"1 person + 2 cats (黑白賓士 + 虎斑); core sample for R5/R6 ablation"
