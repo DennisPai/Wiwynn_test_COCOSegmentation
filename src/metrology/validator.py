@@ -5,13 +5,19 @@
 1. 解剖學：intra-eye < 0.5 × head bbox 對角線
 2. 對稱性：左右眼 y 座標差 < 0.1 × bbox 高度（EyeDetector 也有驗，這裡再記錄）
 3. 跨方法一致性：cascade vs heuristic 差 < 20% bbox 寬
-4. 回傳結構化驗證結果（含警告等級）
+4. 眼睛是否在 mask 內部（R2 補強）
+5. 回傳結構化驗證結果（含警告等級）
+
+注意：所有動物眼睛均採 heuristic 估算（因 Haar cascade 對非貓非狗動物無可用模型），
+      heuristic 驗證僅作位置合理性參考，解剖學精確度有限。
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
+
+import numpy as np
 
 from src.models.eye_detector import AnimalEyeResult
 from src.models.segmenter import AnimalDetection
@@ -36,8 +42,15 @@ class ValidationResult:
     method_consistency_ok: Optional[bool]
     method_consistency_message: str
 
+    # 眼睛是否在 mask 內部（R2 補強）
+    eye_inside_mask_ok: Optional[bool] = None
+    eye_inside_mask_message: str = "未檢查（缺少 mask 資料）"
+
+    # heuristic 方法標記
+    note: Optional[str] = None  # 若全為 heuristic 估算則附說明
+
     # 整體通過與否
-    is_valid: bool
+    is_valid: bool = False
 
     def to_dict(self) -> Dict:
         return {
@@ -49,8 +62,44 @@ class ValidationResult:
             "symmetry_message": self.symmetry_message,
             "method_consistency_ok": self.method_consistency_ok,
             "method_consistency_message": self.method_consistency_message,
+            "eye_inside_mask_ok": self.eye_inside_mask_ok,
+            "eye_inside_mask_message": self.eye_inside_mask_message,
+            "note": self.note,
             "is_valid": self.is_valid,
         }
+
+
+def eye_inside_mask_check(
+    eye_x: float,
+    eye_y: float,
+    mask: np.ndarray,
+) -> bool:
+    """
+    檢查眼睛座標是否落在 instance mask 內部。
+
+    參數
+    ----
+    eye_x : float
+        眼睛 x 座標（pixel）
+    eye_y : float
+        眼睛 y 座標（pixel）
+    mask : np.ndarray
+        binary mask（bool 或 0/1，shape H × W）
+
+    回傳
+    ----
+    bool
+        True = 眼睛在 mask 內；False = 眼睛在 mask 外（異常）
+    """
+    h, w = mask.shape[:2]
+    xi = int(round(eye_x))
+    yi = int(round(eye_y))
+
+    # 座標越界直接視為在 mask 外
+    if xi < 0 or xi >= w or yi < 0 or yi >= h:
+        return False
+
+    return bool(mask[yi, xi])
 
 
 def bbox_diagonal_reference(detection: AnimalDetection) -> float:
@@ -144,6 +193,36 @@ def validate_eye_distance(
             method_consistency_ok = True
             method_consistency_message = "通過"
 
+    # ── 眼睛是否在 mask 內部（R2 補強）────────────────────────────────────
+    eye_inside_mask_ok: Optional[bool] = None
+    eye_inside_mask_message = "未檢查（缺少 mask 資料）"
+
+    mask = getattr(detection, "mask", None)
+    if mask is not None and le is not None and re is not None:
+        le_inside = eye_inside_mask_check(le.x, le.y, mask)
+        re_inside = eye_inside_mask_check(re.x, re.y, mask)
+        eye_inside_mask_ok = le_inside and re_inside
+        if not eye_inside_mask_ok:
+            outside = []
+            if not le_inside:
+                outside.append(f"左眼({le.x:.0f},{le.y:.0f})")
+            if not re_inside:
+                outside.append(f"右眼({re.x:.0f},{re.y:.0f})")
+            eye_inside_mask_message = (
+                f"⚠️ 眼睛位置超出 mask：{', '.join(outside)} 不在動物分割區域內"
+            )
+        else:
+            eye_inside_mask_message = "通過（雙眼均在 mask 內）"
+
+    # ── heuristic 方法標記 ────────────────────────────────────────────────
+    note: Optional[str] = None
+    if le is not None and re is not None:
+        if le.method == "heuristic" and re.method == "heuristic":
+            note = (
+                "heuristic eyes — sanity checks may not be physically meaningful. "
+                "眼睛位置由 head region (1/3, 1/2) 與 (2/3, 1/2) 估算，非實際偵測。"
+            )
+
     is_valid = anatomical_ok and symmetry_ok
 
     return ValidationResult(
@@ -155,6 +234,9 @@ def validate_eye_distance(
         symmetry_message=symmetry_message,
         method_consistency_ok=method_consistency_ok,
         method_consistency_message=method_consistency_message,
+        eye_inside_mask_ok=eye_inside_mask_ok,
+        eye_inside_mask_message=eye_inside_mask_message,
+        note=note,
         is_valid=is_valid,
     )
 

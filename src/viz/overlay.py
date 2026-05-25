@@ -70,10 +70,13 @@ def draw_segmentation_overlay(
     for det in detections:
         color = _get_color(det.idx)
 
-        # 繪製 mask
-        colored_mask = np.zeros_like(image)
-        colored_mask[det.mask] = color
-        cv2.addWeighted(colored_mask, alpha, overlay, 1 - alpha, 0, overlay)
+        # 繪製 mask（只在 mask 區域做混合，背景維持原圖不變暗）
+        mask_bool = det.mask.astype(bool)
+        if mask_bool.any():
+            color_arr = np.array(color, dtype=np.float32)
+            overlay[mask_bool] = (
+                alpha * color_arr + (1 - alpha) * overlay[mask_bool].astype(np.float32)
+            ).astype(np.uint8)
 
         if draw_bbox:
             x1, y1, x2, y2 = [int(v) for v in det.bbox]

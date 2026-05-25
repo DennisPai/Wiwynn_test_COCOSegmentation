@@ -1,4 +1,4 @@
-# 輸出目錄（不入版控）
+# 輸出目錄（不入版控；docs/sample_outputs/ 例外，已手動挑選入版控）
 outputs/
 reports/
 weights/

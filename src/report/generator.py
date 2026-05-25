@@ -207,7 +207,36 @@ def generate_run_report(
                 lines.append(f"| #{idx} | {anat} | {sym} | {valid} |")
             lines.append("")
 
-    # ── 注意事項 ──────────────────────────────────────────────────────────────
+    # ── heuristic 注意事項 ────────────────────────────────────────────────────
+    heuristic_animals = []
+    for file_name, vr_list in all_validations.items():
+        for vr in vr_list:
+            note = vr.get("note") if isinstance(vr, dict) else getattr(vr, "note", None)
+            if note:
+                idx = vr.get("animal_idx") if isinstance(vr, dict) else getattr(vr, "animal_idx", "?")
+                cls = vr.get("class_name") if isinstance(vr, dict) else getattr(vr, "class_name", "?")
+                heuristic_animals.append(f"{file_name} → #{idx} {cls}")
+
+    if heuristic_animals:
+        lines.append("---")
+        lines.append("")
+        lines.append("## ⚠️ 注意事項")
+        lines.append("")
+        lines.append(
+            "以下動物的眼睛位置全部採用 **heuristic 估算**（非真實偵測），"
+            "解剖學驗證結果僅作相對參考，不代表物理意義準確："
+        )
+        lines.append("")
+        for item in heuristic_animals:
+            lines.append(f"- {item}")
+        lines.append("")
+        lines.append(
+            "> 原因：Haar cascade 僅對貓狗有效；其他物種（horse / sheep / cow / bird 等）"
+            "均 fallback 到 heuristic。眼睛座標由 head bbox 的 (1/3, 1/2) 與 (2/3, 1/2) 推算。"
+        )
+        lines.append("")
+
+    # ── 通用注意事項 ──────────────────────────────────────────────────────────
     lines.append("---")
     lines.append("")
     lines.append("## 注意事項")
@@ -216,6 +245,7 @@ def generate_run_report(
     lines.append("- Heuristic fallback 用於 Haar cascade 無法偵測的動物（非貓非狗）")
     lines.append("- 解剖學驗證閾值：雙眼距離 < 0.5 × 頭部 bbox 對角線")
     lines.append("- 對稱性驗證閾值：左右眼 y 差 < 0.1 × bbox 高度")
+    lines.append("- 眼睛在 mask 內部驗證：雙眼座標必須落在對應動物的分割 mask 區域內")
     lines.append("")
 
     report_str = "\n".join(lines)

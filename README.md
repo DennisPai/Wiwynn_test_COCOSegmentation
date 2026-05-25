@@ -12,7 +12,7 @@
 - **視覺化**：半透明 mask + bbox + 眼睛標點 + 量測線段
 - **報告**：每次執行自動產生 Markdown 報告
 - **API**：FastAPI 推論端點（`POST /infer`）
-- **CLI**：typer 指令介面（`run` / `evaluate` / `download-coco` / `serve`）
+- **CLI**：typer 指令介面（`run` / `count-check` / `evaluate-segmentation` / `download-coco` / `serve`）
 
 ## 技術棧
 
@@ -69,12 +69,30 @@ python -m src.cli run --images data/coco/val2017/
 
 ### 5. 執行評估
 
+系統提供兩個評估命令，功能不同：
+
+**count-check**（快速，只統計偵測數量比例）：
+
 ```bash
-python -m src.cli evaluate \
+python -m src.cli count-check \
     --annotation data/coco/annotations/instances_val2017.json \
     --images-dir data/coco/val2017/ \
     --n-samples 50
 ```
+
+> 注意：此命令計算的是「偵測到幾隻 vs GT 幾隻」的比例，**不等同於 mIoU 或 mAP**。
+
+**evaluate-segmentation**（完整，計算真實 mIoU + mAP）：
+
+```bash
+python -m src.cli evaluate-segmentation \
+    --annotation data/coco/annotations/instances_val2017.json \
+    --images-dir data/coco/val2017/ \
+    --n-samples 30 \
+    --output-baseline docs/evaluation_baseline.md
+```
+
+輸出 mIoU + mAP@0.5 / mAP@0.75 / mAP@[.5:.95]，並將結果寫入 `docs/evaluation_baseline.md`。
 
 ## Docker 部署
 
@@ -213,11 +231,30 @@ pytest tests/ -v
 
 詳見 [docs/model_choice.md](docs/model_choice.md)
 
+## Sample Outputs
+
+`docs/sample_outputs/` 目錄已預先放入 3 張示範視覺化結果與 1 份完整報告：
+
+| 檔案 | 說明 |
+|---|---|
+| [overlay_000000269113.jpg](docs/sample_outputs/overlay_000000269113.jpg) | 3 隻 dog，mask + bbox + 雙眼標點 + 量測線段 |
+| [overlay_000000534394.jpg](docs/sample_outputs/overlay_000000534394.jpg) | 15 隻 sheep，密集場景 overlay |
+| [overlay_000000209613.jpg](docs/sample_outputs/overlay_000000209613.jpg) | 8 sheep + 1 dog，跨物種混合場景 |
+| [report_sample.md](docs/sample_outputs/report_sample.md) | 8 張圖片完整量測報告（含摘要 / 距離表 / 驗證結果 / 注意事項）|
+
+> 注意：`outputs/` 與 `reports/` 目錄已在 `.gitignore` 中排除（每次執行會重新產生）。
+> `docs/sample_outputs/` 是手動挑選的代表性輸出，入版控供直接預覽。
+
+## 本系統說明
+
+本系統為 CV pipeline，無使用者驗證、無資料庫，**無需登入帳號**。
+直接執行 `python -m src.cli run --images samples/images/` 即可。
+
 ## Samples 目錄
 
 ```
 samples/
 ├── images/          # 8 張 COCO val2017 多動物圖片（可立刻執行）
 ├── selected_images.csv  # 篩選結果（image_id / 動物類別 / 數量）
-└── expected_output.csv  # 對應的量測預期輸出
+└── expected_output.csv  # 對應的量測預期輸出（heuristic 自動量測，非 GT）
 ```
