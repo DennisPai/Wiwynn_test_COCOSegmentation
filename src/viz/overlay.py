@@ -214,6 +214,11 @@ def draw_eye_markers(
         含眼睛標記的圖片
     """
     output = image.copy()
+    n = len(eye_results)
+    # 密集場景（≥7 隻動物）省略 L/R 文字，只繪製彩色圓點，減少視覺雜訊
+    draw_lr_text = n < 7
+    # 動物越多、個體越小，眼睛圓點也縮小
+    actual_radius = max(3, radius - (n // 4))
 
     for result in eye_results:
         animal_idx = result.get("animal_idx", 0)
@@ -226,28 +231,19 @@ def draw_eye_markers(
 
             x, y = int(eye["x"]), int(eye["y"])
             # 外圈（白色）+ 內圈（動物顏色）
-            cv2.circle(output, (x, y), radius + 2, (255, 255, 255), -1)
-            cv2.circle(output, (x, y), radius, color, -1)
+            cv2.circle(output, (x, y), actual_radius + 2, (255, 255, 255), -1)
+            cv2.circle(output, (x, y), actual_radius, color, -1)
 
-            # 標示 L/R
-            cv2.putText(
-                output,
-                side_label,
-                (x + radius + 2, y - radius),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.4,
-                (255, 255, 255),
-                2,
-            )
-            cv2.putText(
-                output,
-                side_label,
-                (x + radius + 2, y - radius),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.4,
-                color,
-                1,
-            )
+            if draw_lr_text:
+                # 標示 L/R（帶小背景，避免在雜亂背景難辨識）
+                lx = x + actual_radius + 2
+                ly = y - actual_radius
+                font = cv2.FONT_HERSHEY_SIMPLEX
+                fs = 0.35
+                (tw, th), _ = cv2.getTextSize(side_label, font, fs, 1)
+                # 小黑底
+                cv2.rectangle(output, (lx - 1, ly - th - 1), (lx + tw + 1, ly + 2), (0, 0, 0), -1)
+                cv2.putText(output, side_label, (lx, ly), font, fs, (255, 255, 255), 1, cv2.LINE_AA)
 
     return output
 
@@ -349,8 +345,9 @@ def draw_distance_lines(
             if re_i and re_j:
                 p1 = (int(re_i["x"]), int(re_i["y"]))
                 p2 = (int(re_j["x"]), int(re_j["y"]))
-                # 跨動物用白色虛線（近似）
-                _draw_dashed_line(output, p1, p2, (255, 255, 255), dash_len=15)
+                # 跨動物用虛線：先深色描邊再白色主線，確保在任何背景下可見
+                _draw_dashed_line(output, p1, p2, (40, 40, 40), thickness=3, dash_len=15)
+                _draw_dashed_line(output, p1, p2, (255, 255, 255), thickness=1, dash_len=15)
                 mid_x = (p1[0] + p2[0]) // 2
                 mid_y = (p1[1] + p2[1]) // 2
                 font = cv2.FONT_HERSHEY_SIMPLEX
