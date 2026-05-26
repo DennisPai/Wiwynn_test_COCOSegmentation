@@ -148,13 +148,6 @@
 4. **可解釋性**：canonical camera transform 是一個可寫成解析式的縮放關係 `z_metric = z_canonical · (focal_input / f_canonical)`，便於 audit 與單位反推。
 5. **公平比較設定**：4 method 全用同一組 hybrid keypoint（YOLOv8m-pose 人 + Haar+anatomical 貓），輸入完全一致，唯一變數就是 depth network 本身，使 M3' 的優勢來自演算法而非前置 keypoint 差異。
 
-#### 為什麼仍保留 4 method 並聯而非單選 M3'
-
-- **Cross-method 一致性是不確定性指標**：4 method 對同一個 query 的 standard deviation σ 量化「monocular metric depth 對該位置的把握度」— σ 小代表 4 個獨立演算法看法一致、量測可信；σ 大代表該位置 monocular depth cue 不足。
-- **Robust median consensus**：median 是 50th percentile estimator，對 outlier（如 M2' DA-V2 系統偏大、M4' ZoeDepth cat#2 偏大）天然 robust，比 mean 穩定。
-- **4 個 underlying algorithm 真正獨立**：self-predicted intrinsic / DPT foundation distillation / canonical camera transform / relative + metric bin head — 4 種完全不同的數學路徑，cross-validation 才有意義（同源演算法的 ensemble 沒有降噪效果）。
-- **R6 跨 instance 距離互相佐證**：M1' 與 M3' 在 3 對 R6 距離上互相最接近（差 ≤ 18%），互為獨立旁證。
-
 詳細逐方法 paper / 公式 / 實證對照見 [docs/metrology_formula.md](docs/metrology_formula.md) §2–§5，跨方法共識與 anatomical sanity check 見 [final_report.md](final_report.md) §4–§5。
 
 ---
