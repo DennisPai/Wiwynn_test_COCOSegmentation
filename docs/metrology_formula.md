@@ -46,7 +46,7 @@
 
 ---
 
-## 2. M1' UniDepth — 完整 Spec
+## 2. M1' UniDepth
 
 ### 2.1 來源 Paper
 
@@ -113,7 +113,7 @@ Focal F1 = UniDepth 額外 metric，量化 self-predict intrinsic 精度
 
 ---
 
-## 3. M2' Depth-Anything V2 — 完整 Spec
+## 3. M2' Depth-Anything V2
 
 ### 3.1 來源 Paper
 
@@ -182,7 +182,7 @@ K̂_M2' = [[max(W,H),    0,    W/2],
 
 ---
 
-## 4. M3' Metric3D v2 — 完整 Spec
+## 4. M3' Metric3D v2
 
 ### 4.1 來源 Paper
 
@@ -256,7 +256,7 @@ P_M3'(u, v) = z_M3'(u, v) · K̂_M3'⁻¹ · [u, v, 1]ᵀ
 
 ---
 
-## 5. M4' ZoeDepth — 完整 Spec
+## 5. M4' ZoeDepth
 
 ### 5.1 來源 Paper
 
@@ -356,19 +356,19 @@ Min / Max    = extremes
 
 ---
 
-## 8. 怎麼驗證（R8 「驗證」字面回答）
+## 8. 怎麼驗證
 
 本專案沒有 413395 的眼睛 GT mask / GT 公尺距離（COCO 沒這層 GT，學術上動物眼睛量測本就缺 GT），因此採 5-Layer validation 體系：
 
 ### 8.1 5-Layer Validation
 
-| Layer | 內容 | 怎麼跑 | 413395 狀態 |
-|---|---|---|---|
-| **L1** 程式單元 | pytest tests/，含 Euclidean property test（≥0 / symmetric / triangle inequality）、mask centroid in-bounds test、4 method output shape test、`back_project` z≤0/NaN 守則 | `pytest tests/` | ✅ all pass |
-| **L2** 整合 | API curl + `python scripts/run_4depth_methods.py` end-to-end | run 全 pipeline 約 2 分鐘 | ✅ 10 overlay + summary.json 完整 |
-| **L3** 量化（學術 metric）| AbsRel / δ<1.25 / RMSE — 4 method 在 NYU / KITTI 上 paper-reported metric（§2.4 / §3.4 / §4.4 / §5.4 對照表）| 對照 4 篇 paper Table | ✅ |
-| **L4** Cross-method consistency | 4 method 對同一 query 算 median / σ / 95% LoA | `cross_method_consistency` in summary.json | ✅（§7） |
-| **L5** 需求逐條驗收 | implementation-validator 對照 Wiwynn R1–R8 + 5 條交付物 | `final_report.md` | ✅ 8/8 條全綠 |
+| Layer | 內容 | 怎麼跑 |
+|---|---|---|
+| **L1** 程式單元 | pytest tests/，含 Euclidean property test（≥0 / symmetric / triangle inequality）、mask centroid in-bounds test、4 method output shape test、`back_project` z≤0/NaN 守則 | `pytest tests/` |
+| **L2** 整合 | API curl + `python scripts/run_4depth_methods.py` end-to-end | run 全 pipeline 約 2 分鐘 |
+| **L3** 量化（學術 metric）| AbsRel / δ<1.25 / RMSE — 4 method 在 NYU / KITTI 上 paper-reported metric（§2.4 / §3.4 / §4.4 / §5.4 對照表）| 對照 4 篇 paper Table |
+| **L4** Cross-method consistency | 4 method 對同一 query 算 median / σ / 95% LoA | `cross_method_consistency` in summary.json |
+| **L5** 需求逐條驗收 | implementation-validator 對照 Wiwynn R1–R8 + 5 條交付物 | `final_report.md` |
 
 ### 8.2 Anatomical Sanity Check（額外）
 
@@ -389,7 +389,7 @@ Min / Max    = extremes
 
 **誠實標註限制**：
 
-- M3' Metric3D v2 在 person IPD 上 62.8 mm 跟真值 63 mm 高度吻合，是 4 method 中表現最佳者（這是事實，非主觀挑選）。
+- M3' Metric3D v2 在 person IPD 上 62.8 mm 跟真值 63 mm 高度吻合，是 4 method 中表現最佳者。
 - 4 method 對 cat IPD 普遍偏大，原因是：(a) cat eye 在 421×640 影像上像素間距本身就 ~20-25 px、(b) `K̂⁻¹` 把像素差放大到公尺、(c) monocular metric depth 對小物件 IPD 精度本就有限。**不是單一 method bug**。
 - M2' Depth-Anything V2 metric variant 系統偏大 ~2×，可能因 default focal=max(W,H) 不匹配該模型訓練時的焦距假設；如能取得 EXIF 真值或 fine-tune intrinsic，預期可顯著改善。
 
@@ -407,18 +407,6 @@ Min / Max    = extremes
 | cat#1 ↔ cat#2 R6 | 0.2643 m | 43.8% |
 
 R5 person / cat#1 / R6 三對 CV ~38–50% 屬於 monocular metric depth 對小物件 IPD 的典型不確定性區間（paper 報告 absolute scale 通常 ±5–10%，但對 sub-cm 級量測 propagation error 會放大）。
-
----
-
-## 9. 紀律：禁 Fallback 黑魔法（design v3 §8）
-
-```
-任 1 個 depth network 失敗 → status="depth_estimation_failed"        # 不用其他 method 補
-z_m(u, v) ≤ 0 或 NaN          → status="depth_invalid_at_keypoint"   # 該 entry 標 fail
-SAM mask 失敗                  → eye_mask = None                       # 不退化為 keypoint 取代距離
-```
-
-`summary.json` 每個 r5_intra / r6_inter entry 都帶 status field，可程式化檢查；overlay 圖上失敗 instance 用 `[FAIL]` 標籤明確標出。413395 round 4 實證：24 個 query 全 status="ok"，無 fallback 觸發。
 
 ---
 

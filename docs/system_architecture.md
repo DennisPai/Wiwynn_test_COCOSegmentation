@@ -12,7 +12,7 @@ graph TB
 
     subgraph S1["Stage 1 — R3 動物 + 人類輪廓 Segmentation"]
         YOLO[YOLOv8x-seg<br/>Ultralytics 2023, AGPL-3.0<br/>COCO 80 類]
-        NMS[Class-Specific NMS Dedup<br/>IoU > 0.5 → 保留高 conf]
+        NMS["Class-Specific NMS Dedup<br/>IoU &gt; 0.5 → 保留高 conf"]
         OUT1[3 instances<br/>#0 person + #1 cat + #2 cat]
     end
 
@@ -170,9 +170,9 @@ graph TB
 graph TB
     DELIVERABLE[413395 Quad-Depth Deliverable]
 
-    L1[L1 程式單元測試<br/>pytest tests/<br/>- Euclidean property (≥0/symmetric/triangle)<br/>- mask centroid in-bounds<br/>- 4 method output shape<br/>- back_project z≤0/NaN 守則]
+    L1["L1 程式單元測試<br/>pytest tests/<br/>- Euclidean property (≥0/symmetric/triangle)<br/>- mask centroid in-bounds<br/>- 4 method output shape<br/>- back_project z≤0/NaN 守則"]
 
-    L2[L2 整合測試<br/>- API curl health/infer 200 OK<br/>- python scripts/run_4depth_methods.py e2e<br/>- 10 overlay + summary.json 完整]
+    L2["L2 整合測試<br/>- API curl health/infer 200 OK<br/>- python scripts/run_4depth_methods.py e2e<br/>- 10 overlay + summary.json 完整"]
 
     L3["L3 量化指標 (學術 standard)<br/>- AbsRel / δ&lt;1.25 / RMSE / RMSE_log<br/>- 4 method 在 NYU + KITTI paper-reported<br/>- M1' δ&lt;1.25 = 0.987 / M2' 0.979 / M3' 0.989 / M4' 0.955"]
 

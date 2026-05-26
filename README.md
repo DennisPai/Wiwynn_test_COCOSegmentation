@@ -23,6 +23,24 @@
 
 四個 stage 對應四個 overlay，並用同一組 hybrid keypoint 確保 4 個 depth method 公平比較。
 
+### 1.1 需求對應總覽
+
+| 需求項 | 對應回覆（簡短）| 詳見 |
+|---|---|---|
+| R1 用 COCO 資料集 | COCO val2017 `000000413395.jpg`（1 person + 2 cats）| [samples/instances.csv](samples/instances.csv) |
+| R2 ≥2 隻動物的圖片 | 跨物種多 instance（3 個：person/cat/cat）| [docs/metrology_formula.md §0](docs/metrology_formula.md) |
+| R3 動物輪廓 segmentation | YOLOv8x-seg + class-specific NMS dedup → 3 instance mask | [docs/model_choice.md](docs/model_choice.md) |
+| R4 動物眼睛 segmentation | Hybrid keypoint（YOLOv8m-pose / Haar+anatomical）+ SAM 2.1 hiera tiny eye mask | [docs/model_choice.md](docs/model_choice.md) |
+| R5 同 instance 雙眼距離 | 4 method 並聯算 3D back-projection 距離（公尺），median consensus | [docs/metrology_formula.md §1](docs/metrology_formula.md) |
+| R6 跨 instance 右眼距離 | 同 R5 公式，對 C(N,2) 對右眼算 3D 距離 | [docs/metrology_formula.md §1](docs/metrology_formula.md) |
+| R7 模型選擇 + 評估公式 | 全模型 paper-backed + OKS / mIoU / AbsRel / δ<1.25 / RMSE 公式 | [docs/model_choice.md](docs/model_choice.md) |
+| R8 量測公式 + 怎麼驗證 | 統一 `P = z·K̂⁻¹·[u,v,1]ᵀ` + 5-Layer validation + anatomical sanity | [docs/metrology_formula.md §8](docs/metrology_formula.md) |
+| 交付物 1 GitHub | https://github.com/DennisPai/Wiwynn_test_COCOSegmentation | 本 repo |
+| 交付物 2 README | 本檔（v6 quad-depth final）| [README.md](README.md) |
+| 交付物 3 .env.example | DEVICE/YOLO_MODEL/CONFIDENCE_THRESHOLD/API_PORT 等 | [.env.example](.env.example) |
+| 交付物 4 CSV 範例 | image_id / file_name / expected_instances / expected_species / note | [samples/instances.csv](samples/instances.csv) |
+| 交付物 5 系統架構圖 | 5 個 mermaid 圖（Pipeline / Hybrid Keypoint / Quad-Depth / Validation / 部署）| [docs/system_architecture.md](docs/system_architecture.md) |
+
 ---
 
 ## 2. 四個 Stage 概觀
@@ -73,6 +91,17 @@
 ![Stage 4 — M3' Metric3D v2](outputs/stages/stage4_r6_inter_right_eye_distance_M3prime.jpg)
 ![Stage 4 — M4' ZoeDepth](outputs/stages/stage4_r6_inter_right_eye_distance_M4prime.jpg)
 
+### 2.1 R5 / R6 方法論演進與最終結論
+
+R5/R6 經過 4 個 round 的方法論改版（OpenSpec audit trail 在 `openspec/changes/methodology-rebuild-from-papers-2026-05-25/`）：
+
+- **Round 1（NG）**：M1' ViTPose++ 像素距離 + M2' SAM mask centroid + M3' UniDepth 公尺距離。3 方法都共用 ViTPose++ 前置 keypoint，413395 黑色側面貓 OOD 導致 8/8 overlay 全 NG（cat#1 兩眼 keypoint 重疊只剩 10.6 px）。
+- **Round 2（部分綠）**：換掉 ViTPose++ 改 hybrid keypoint（person→YOLOv8m-pose、cat→Haar `frontalcatface` + anatomical prior），M1' M3' 視覺一致，M2' cat#2 仍 fail。
+- **Round 3（18/18 綠）**：再修 anatomical prior 為「個體自身視角」（`L_eye = face_x + 0.67·fw`）+ SAM 2.1 prompt 策略優化（box+ROI 2×+negative bridge+area cap），3 instance × 2 eye × 3 method 全綠，但仍混用 pixel / 公尺單位。
+- **Round 4（final，本版）**：懷特 2026-05-25 嚴令統一公尺單位，換成 **4 個 paper-backed monocular metric depth model 並聯**（M1' UniDepth-V2 CVPR 2024 / M2' DA-V2 NeurIPS 2024 / M3' Metric3D v2 arXiv 2404 / M4' ZoeDepth arXiv 2302）。4 method underlying algorithm 真正獨立（self-intrinsic / DPT-foundation / canonical-transform / relative+metric bin），cross-validation 才有意義。24/24 query 全 status="ok"。
+
+**最終結論：M3' Metric3D v2 方法最好。** 對照人類 IPD 真值 63 mm（ANSUR II 2012），4 method R5 結果：M1' 97.6 mm / M2' 174.5 mm / **M3' 62.8 mm** / M4' 92.4 mm。M3' Metric3D v2 person IPD 跟真值差只有 0.2 mm，是 4 method 中唯一落在解剖學常數區間（54-74 mm）內者。M3' 採 canonical camera space transformation 訓練於 16M images / 1000+ camera models，在 NYU 達 δ<1.25 = 0.989、AbsRel = 0.045（paper-reported），是 4 method 裡 NYU δ 最高者。Final pipeline 仍保留 4 method 並聯，以 median ± σ 提供共識估計與不確定性指標（詳見 [final_report.md](final_report.md) §5）。
+
 ---
 
 ## 3. 技術棧
@@ -91,6 +120,21 @@
 | API | FastAPI + uvicorn | inference endpoint |
 | Container | Docker + docker-compose（CPU / GPU profile）| 部署 |
 | 測試 | pytest | L1 unit test |
+
+### 3.1 AI 模型使用清單
+
+| 環節 | AI 模型 | 為什麼選（vs alternatives，引 paper / benchmark） |
+|---|---|---|
+| R3 動物 + 人類輪廓 instance segmentation | **YOLOv8x-seg**（Ultralytics 2023, AGPL-3.0, GitHub >40k stars）| COCO 80 類預訓練覆蓋 person + 全動物類別，instance mask 端到端輸出，CPU 推論 ~1.9 s 比 Mask R-CNN ResNet-101（~3-4 s）快 ~2× 且 mAP 相當；Mask2Former / GroundingDINO 雖 mAP 更高但需 ~8-15 s/張，過慢不符 metrology pipeline 即時性 |
+| R4 眼睛 keypoint（人）| **YOLOv8m-pose**（COCO 17-kp head）| 對 COCO 17-keypoint head 直接拿 kp 1=L_Eye / kp 2=R_Eye，paper-reported OKS = 0.65（COCO val），對 413395 person conf 0.92 高度可信；vs HRNet（OKS 0.756 但 ~4× 推論時間） |
+| R4 眼睛 keypoint（貓）| **OpenCV Haar `frontalcatface.xml`**（Viola-Jones CVPR 2001, Google Scholar 引用 35,000+）+ anatomical prior | ViTPose++ AP-10K head 對 413395 黑色側面貓嚴重 OOD（兩眼 keypoint 重疊 R5 = 10.6 px，Round 1 NG），改 Haar + anatomical prior（`L_eye = face_x + 0.67·fw`）後 Round 3 18/18 全綠；Haar 在 frontal cat face 上仍是 zero-cost 高 recall baseline |
+| R4 眼睛 mask 可視化 | **SAM 2.1 hiera tiny**（Ravi et al. ICLR 2025, `facebook/sam2.1-hiera-tiny`）| Promptable segmentation 對未經訓練的「動物眼睛」zero-shot 可用（COCO 沒有 eye GT mask），hiera tiny 39 MB CPU 推論 ~1 s/eye 比 hiera-large 快 ~5×；alternative GroundingDINO + SAM 需 text prompt 對「cat eye」recall 較低 |
+| R5/R6 monocular metric depth — M1' | **UniDepth-V2 ViT-L**（Piccinelli CVPR 2024, arXiv:2403.18913, `lpiccinelli/unidepth-v2-vitl14`）| 唯一一個 self-predict camera intrinsic 的 method，不需 EXIF 真值；NYU δ<1.25 = 0.987（paper-reported，10 個 unseen dataset 全 SOTA）；Google Scholar 引用 >100 |
+| R5/R6 monocular metric depth — M2' | **Depth-Anything V2 Metric Indoor Large**（Yang NeurIPS 2024, arXiv:2406.09414）| 62M+ unlabeled real + 595K synthetic 訓練，foundation-scale 資料量是其他 method 的 3-4×；NYU AbsRel = 0.045 / δ<1.25 = 0.979；GitHub >14k stars, Google Scholar 引用 >500 |
+| R5/R6 monocular metric depth — M3' | **Metric3D v2 ViT-Large**（Hu arXiv:2404.15506, `YvanYin/Metric3D` torch.hub）| Canonical camera space transformation 是核心創新，訓練於 16M images / 1000+ camera models 跨大量 camera intrinsic；NYU δ<1.25 = **0.989**（4 method 最高）、AbsRel = 0.045；2nd Monocular Depth Estimation Challenge 得獎；對 413395 person IPD 62.8 mm 跟真值 63 mm 差 0.2 mm |
+| R5/R6 monocular metric depth — M4' | **ZoeDepth NYU-KITTI**（Bhat arXiv:2302.12288, `Intel/zoedepth-nyu-kitti`）| MiDaS relative depth backbone + 輕量 metric bin head 兩階段架構，paper 報 8 個 unseen zero-shot 全超越單一 task 模型；NYU δ<1.25 = 0.955；Google Scholar 引用 >700 |
+
+**為什麼用 4 個 depth method 並聯而非單選**：4 method underlying algorithm 真正獨立（self-intrinsic / DPT-foundation / canonical-transform / relative+metric bin），cross-method validation 才有意義；median 為 robust consensus（對 outlier 不敏感），σ 量化 method 之間分歧作為不確定性指標。
 
 ---
 
